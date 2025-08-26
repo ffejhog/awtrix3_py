@@ -6,7 +6,7 @@ import os
 import sys
 from typing import Any, Dict, Optional
 
-from . import AwtrixClient, App, Notification
+from . import AwtrixClient, App, Notification, exceptions
 
 
 def load_config() -> Dict[str, Any]:
@@ -38,26 +38,33 @@ def create_client(args) -> AwtrixClient:
     
     return AwtrixClient(**{k: v for k, v in config.items() if v is not None})
 
+def _build_payload(args, builder_cls) -> Dict[str, Any]:
+    """Build notification or custom app payload from args."""
+    if args.json_file:
+        with open(args.json_file, 'r') as f:
+            return json.load(f)
+    elif args.text:
+        instance = builder_cls().text(args.text)
+        if args.icon:
+            instance.icon(args.icon)
+        if args.duration:
+            instance.duration(args.duration)
+        if args.color:
+            instance.text_color(args.color)
+        if hasattr(args, 'sound') and args.sound:
+            instance.sound(args.sound)
+        if hasattr(args, 'hold') and args.hold:
+            instance.hold(True)
+        return instance.build()
+    else:
+        raise ValueError("Must provide either --json-file or --text")
+
+
 
 def cmd_custom(args) -> None:
     """Send custom app."""
     client = create_client(args)
-    
-    if args.json_file:
-        with open(args.json_file, 'r') as f:
-            payload = json.load(f)
-    elif args.text:
-        app = App().text(args.text)
-        if args.icon:
-            app.icon(args.icon)
-        if args.duration:
-            app.duration(args.duration)
-        if args.color:
-            app.text_color(args.color)
-        payload = app.build()
-    else:
-        print("Error: Must provide either --json-file or --text")
-        sys.exit(1)
+    payload = _build_payload(args, App)
     
     with client:
         client.custom_app(args.name, transport=getattr(args, 'transport', None), **payload)
@@ -67,26 +74,7 @@ def cmd_custom(args) -> None:
 def cmd_notify(args) -> None:
     """Send notification."""
     client = create_client(args)
-    
-    if args.json_file:
-        with open(args.json_file, 'r') as f:
-            payload = json.load(f)
-    elif args.text:
-        notif = Notification().text(args.text)
-        if args.icon:
-            notif.icon(args.icon)
-        if args.duration:
-            notif.duration(args.duration)
-        if args.color:
-            notif.text_color(args.color)
-        if args.sound:
-            notif.sound(args.sound)
-        if args.hold:
-            notif.hold(True)
-        payload = notif.build()
-    else:
-        print("Error: Must provide either --json-file or --text")
-        sys.exit(1)
+    payload = _build_payload(args, Notification)
     
     with client:
         client.notify(transport=getattr(args, 'transport', None), **payload)
@@ -264,8 +252,14 @@ def main() -> None:
     
     try:
         args.func(args)
+    except exceptions.AwtrixError as e:
+        print(f"AWTRIX Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"Input Error: {e}", file=sys.stderr)
+        sys.exit(1)
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"An unexpected error occurred: {e}", file=sys.stderr)
         sys.exit(1)
 
 

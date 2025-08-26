@@ -50,10 +50,10 @@ class TestTransportSelection:
 class TestMqttTransport:
     """Test MQTT transport functionality."""
     
-    @patch('awtrix3.client.mqtt')
-    def test_mqtt_connection(self, mock_mqtt_module):
+    @patch('paho.mqtt.client.Client')
+    def test_mqtt_connection(self, mock_mqtt_client):
         mock_client = Mock()
-        mock_mqtt_module.Client.return_value = mock_client
+        mock_mqtt_client.return_value = mock_client
         
         client = AwtrixClient(
             mqtt_host="localhost",
@@ -76,10 +76,10 @@ class TestMqttTransport:
         mock_client.loop_start.assert_called_once()
         assert client._mqtt_connected
     
-    @patch('awtrix3.client.mqtt')
-    def test_mqtt_publish(self, mock_mqtt_module):
+    @patch('paho.mqtt.client.Client')
+    def test_mqtt_publish(self, mock_mqtt_client):
         mock_client = Mock()
-        mock_mqtt_module.Client.return_value = mock_client
+        mock_mqtt_client.return_value = mock_client
         
         # Mock successful publish
         mock_result = Mock()
@@ -100,10 +100,10 @@ class TestMqttTransport:
         expected_payload = '{"text":"Hello"}'
         mock_client.publish.assert_called_once_with(expected_topic, expected_payload)
     
-    @patch('awtrix3.client.mqtt')
-    def test_mqtt_publish_empty_payload_deletes(self, mock_mqtt_module):
+    @patch('paho.mqtt.client.Client')
+    def test_mqtt_publish_empty_payload_deletes(self, mock_mqtt_client):
         mock_client = Mock()
-        mock_mqtt_module.Client.return_value = mock_client
+        mock_mqtt_client.return_value = mock_client
         
         mock_result = Mock()
         mock_result.rc = 0
@@ -132,7 +132,7 @@ class TestMqttTransport:
 class TestHttpTransport:
     """Test HTTP transport functionality."""
     
-    @patch('awtrix3.client.requests')
+    @patch('requests.get')
     def test_http_get_request(self, mock_requests):
         mock_response = Mock()
         mock_response.json.return_value = {"status": "ok"}
@@ -146,7 +146,7 @@ class TestHttpTransport:
         mock_requests.get.assert_called_once()
         assert result == {"status": "ok"}
     
-    @patch('awtrix3.client.requests')
+    @patch('requests.post')
     def test_http_post_request(self, mock_requests):
         mock_response = Mock()
         mock_response.content = b""
@@ -165,18 +165,18 @@ class TestHttpTransport:
         assert kwargs["json"] == payload
         assert kwargs["params"] == {"name": "test"}
     
-    @patch('awtrix3.client.requests')
-    def test_http_error_handling(self, mock_requests):
-        from requests.exceptions import HTTPError
+    @patch('requests.get')
+    def test_http_error_handling(self, mock_get):
+        import requests
         
         mock_response = Mock()
         mock_response.status_code = 404
         mock_response.text = "Not Found"
-        mock_response.raise_for_status.side_effect = HTTPError(response=mock_response)
-        mock_requests.get.return_value = mock_response
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
+        mock_get.return_value = mock_response
         
         client = AwtrixClient(http_base="http://192.168.1.50")
-        client._requests = mock_requests
+        client._requests = requests
         
         with pytest.raises(HttpRequestFailed) as exc_info:
             client._http_request("GET", "invalid")

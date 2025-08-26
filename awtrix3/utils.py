@@ -1,7 +1,7 @@
 """Utility functions for AWTRIX3 library."""
 
 import json
-from typing import Any, List, Tuple, Union
+from typing import Any, List, Tuple, Union, Dict
 
 ColorType = Union[str, List[int], Tuple[int, int, int]]
 
@@ -45,7 +45,7 @@ def color(value: ColorType) -> Union[str, List[int]]:
     raise ValueError(f"Invalid color format: {value}")
 
 
-def fragments(text_fragments: List[dict]) -> List[dict]:
+def fragments(text_fragments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Convert text fragments to AWTRIX format.
     
@@ -103,7 +103,7 @@ def safe_chart(values: List[Union[int, float]], max_length: int = 16, with_icon:
     return clamped
 
 
-def build_pages(*apps) -> List[dict]:
+def build_pages(*apps: Any) -> List[Dict[str, Any]]:
     """
     Build multiple pages from App instances.
     

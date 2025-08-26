@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from typing import Any, Dict, List, Optional, Union
 
 from .exceptions import HttpRequestFailed, MqttNotConnected, TransportUnavailable
@@ -43,6 +44,8 @@ class AwtrixClient:
         self.mqtt_prefix = mqtt_prefix
         self._mqtt_client = None
         self._mqtt_connected = False
+        self._mqtt_connect_event = threading.Event()
+        self._mqtt_connect_error: Optional[str] = None
         
         # HTTP config
         self.http_base = http_base.rstrip('/') if http_base else None
@@ -81,33 +84,49 @@ class AwtrixClient:
             raise TransportUnavailable(
                 "MQTT transport requires paho-mqtt. Install with: pip install awtrix3[mqtt]"
             )
-        
+
         if not self.mqtt_host:
             raise TransportUnavailable("MQTT host not configured")
-            
+
         self._mqtt_client = mqtt.Client()
+        self._mqtt_connect_event.clear()
+        self._mqtt_connect_error = None
         
         if self.mqtt_user and self.mqtt_pass:
             self._mqtt_client.username_pw_set(self.mqtt_user, self.mqtt_pass)
-        
+
         def on_connect(client, userdata, flags, rc):
             if rc == 0:
                 self._mqtt_connected = True
                 logger.debug("MQTT connected")
             else:
-                logger.error(f"MQTT connection failed: {rc}")
-        
+                self._mqtt_connect_error = f"MQTT connection failed with code {rc}"
+                logger.error(f"MQTT connection failed with code: {rc}")
+            self._mqtt_connect_event.set()
+
         def on_disconnect(client, userdata, rc):
             self._mqtt_connected = False
             logger.debug("MQTT disconnected")
-        
+
         self._mqtt_client.on_connect = on_connect
         self._mqtt_client.on_disconnect = on_disconnect
-        
+
         try:
             self._mqtt_client.connect(self.mqtt_host, self.mqtt_port, 60)
             self._mqtt_client.loop_start()
+
+            logger.debug("Waiting for MQTT connection...")
+            if not self._mqtt_connect_event.wait(timeout=10):
+                self._mqtt_client.loop_stop()
+                raise MqttNotConnected("MQTT connection timed out")
+
+            if self._mqtt_connect_error:
+                self._mqtt_client.loop_stop()
+                raise MqttNotConnected(self._mqtt_connect_error)
+
         except Exception as e:
+            if self._mqtt_client:
+                self._mqtt_client.loop_stop()
             raise MqttNotConnected(f"Failed to connect to MQTT broker: {e}")
     
     def _ensure_requests(self):
